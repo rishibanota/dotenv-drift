@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install package and pytest
+      - name: Install package and dev dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
@@ -35,3 +35,47 @@ jobs:
           python -m dotenv_drift . --no-fail
           python -m pip install --quiet build
           python -m build
+
+  test-action:
+    name: Test composite GitHub Action
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare fixture repo (clean)
+        run: |
+          mkdir -p /tmp/fixture-clean/src
+          printf "DATABASE_URL=postgres://localhost/app\n" > /tmp/fixture-clean/.env.example
+          printf "import os\nDB = os.environ['DATABASE_URL']\n" > /tmp/fixture-clean/src/app.py
+
+      - name: Run action against clean fixture
+        id: clean
+        uses: ./
+        with:
+          path: /tmp/fixture-clean
+          comment: "false"
+
+      - name: Assert clean outputs
+        run: |
+          test "${{ steps.clean.outputs.passed }}" = "true"
+          test "${{ steps.clean.outputs.missing-required }}" = "0"
+
+      - name: Prepare fixture repo (missing required key)
+        run: |
+          mkdir -p /tmp/fixture-fail/src
+          printf "DATABASE_URL=postgres://localhost/app\n" > /tmp/fixture-fail/.env.example
+          printf "import os\nDB = os.environ['DATABASE_URL']\nAPI = os.environ['MISSING_API_KEY']\n" > /tmp/fixture-fail/src/app.py
+
+      - name: Run action against failing fixture
+        id: fail
+        continue-on-error: true
+        uses: ./
+        with:
+          path: /tmp/fixture-fail
+          comment: "false"
+
+      - name: Assert failing outputs
+        run: |
+          test "${{ steps.fail.outcome }}" = "failure"
+          test "${{ steps.fail.outputs.passed }}" = "false"
+          test "${{ steps.fail.outputs.missing-required }}" = "1"

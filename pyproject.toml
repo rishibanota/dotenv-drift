@@ -37,7 +37,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7.4"]
+dev = ["pytest>=7.4", "PyYAML>=6.0"]
 
 [project.scripts]
 dotenv-drift = "dotenv_drift.cli:main"
