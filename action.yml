@@ -190,5 +190,5 @@ runs:
       if: steps.scan.outputs.exit-code != '0'
       shell: bash
       env:
-        EXIT_CODE: ${{ steps.scan.outputs.exit_code }}
-      run: exit "$EXIT_CODE"
+        EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
+      run: exit "${EXIT_CODE:-1}"
