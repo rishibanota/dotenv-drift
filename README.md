@@ -1,5 +1,6 @@
 # 🔐 dotenv-drift
 
+[![PyPI](https://img.shields.io/pypi/v/dotenv-drift-cli.svg?style=flat-square&color=blue)](https://pypi.org/project/dotenv-drift-cli/)
 [![CI](https://github.com/rishibanota/dotenv-drift/actions/workflows/ci.yml/badge.svg)](https://github.com/rishibanota/dotenv-drift/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/rishibanota/dotenv-drift.svg?style=flat-square)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square&logo=python&logoColor=white)](https://github.com/rishibanota/dotenv-drift)
@@ -86,9 +87,9 @@ Outputs: `missing-required`, `missing-optional`, `unused-count`, `duplicate-coun
 ## CLI Install & Usage
 
 ```bash
+pip install dotenv-drift-cli
+# (or from GitHub)
 pip install git+https://github.com/rishibanota/dotenv-drift.git
-# (or from local clone)
-pip install -e .
 ```
 
 ```bash

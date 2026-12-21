@@ -3,7 +3,7 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dotenv-drift"
+name = "dotenv-drift-cli"
 version = "0.1.0"
 description = "Zero-dependency CLI & GitHub Action that catches missing, unused, and drifting .env keys without ever reading secret values."
 readme = "README.md"
