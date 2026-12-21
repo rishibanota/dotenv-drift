@@ -1,0 +1,194 @@
+name: "dotenv-drift"
+description: "Catch missing, unused, and drifting .env keys on every PR without reading secrets. Zero deps, 10+ languages."
+author: "Rishi Banota"
+
+branding:
+  icon: "lock"
+  color: "green"
+
+inputs:
+  path:
+    description: "Repository directory to scan."
+    required: false
+    default: "."
+  example:
+    description: "Path to example env file relative to repo root (auto-detected if empty)."
+    required: false
+    default: ""
+  env-file:
+    description: "Optional real .env file to compare keys against (values are never read/printed)."
+    required: false
+    default: ""
+  ignore:
+    description: "Comma-separated env keys or globs to ignore."
+    required: false
+    default: ""
+  exclude:
+    description: "Comma-separated path globs to exclude."
+    required: false
+    default: ""
+  fail-on-optional:
+    description: "Fail when keys with fallback defaults are missing from the example file."
+    required: false
+    default: "false"
+  fail-on-unused:
+    description: "Fail when the example file lists keys unused in code."
+    required: false
+    default: "false"
+  fail-on-duplicates:
+    description: "Fail when the example file contains duplicate keys."
+    required: false
+    default: "false"
+  fail-on-suspicious:
+    description: "Fail when the example file contains values matching secret patterns."
+    required: false
+    default: "false"
+  include-tests:
+    description: "Scan test files in addition to source files."
+    required: false
+    default: "false"
+  annotations:
+    description: "Emit inline GitHub Actions annotations on PR diffs."
+    required: false
+    default: "true"
+  comment:
+    description: "Post or update a sticky PR comment with the report."
+    required: false
+    default: "true"
+  github-token:
+    description: "Token used to post PR comments (requires pull-requests: write)."
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  missing-required:
+    description: "Count of required env keys missing from the example file."
+    value: ${{ steps.scan.outputs.missing-required }}
+  missing-optional:
+    description: "Count of optional env keys missing from the example file."
+    value: ${{ steps.scan.outputs.missing-optional }}
+  unused-count:
+    description: "Count of unused keys listed in the example file."
+    value: ${{ steps.scan.outputs.unused-count }}
+  duplicate-count:
+    description: "Count of duplicate keys in the example file."
+    value: ${{ steps.scan.outputs.duplicate-count }}
+  suspicious-count:
+    description: "Count of example keys matching secret patterns."
+    value: ${{ steps.scan.outputs.suspicious-count }}
+  passed:
+    description: "Whether the check passed ('true' or 'false')."
+    value: ${{ steps.scan.outputs.passed }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install dotenv-drift
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --quiet "$ACTION_PATH"
+
+    - name: Run dotenv-drift
+      id: scan
+      shell: bash
+      env:
+        SCAN_PATH: ${{ inputs.path }}
+        EXAMPLE: ${{ inputs.example }}
+        ENV_FILE: ${{ inputs.env-file }}
+        IGNORE: ${{ inputs.ignore }}
+        EXCLUDE: ${{ inputs.exclude }}
+        FAIL_ON_OPTIONAL: ${{ inputs.fail-on-optional }}
+        FAIL_ON_UNUSED: ${{ inputs.fail-on-unused }}
+        FAIL_ON_DUPLICATES: ${{ inputs.fail-on-duplicates }}
+        FAIL_ON_SUSPICIOUS: ${{ inputs.fail-on-suspicious }}
+        INCLUDE_TESTS: ${{ inputs.include-tests }}
+        ANNOTATIONS: ${{ inputs.annotations }}
+      run: |
+        SUMMARY_MD="$RUNNER_TEMP/dotenv-drift-summary.md"
+        ARGS=(
+          "$SCAN_PATH"
+          --format markdown
+          --output "$SUMMARY_MD"
+          --step-summary
+          --github-output
+        )
+        if [ -n "$EXAMPLE" ]; then ARGS+=(--example "$EXAMPLE"); fi
+        if [ -n "$ENV_FILE" ]; then ARGS+=(--env-file "$ENV_FILE"); fi
+        if [ "$FAIL_ON_OPTIONAL" = "true" ]; then ARGS+=(--fail-on-optional); fi
+        if [ "$FAIL_ON_UNUSED" = "true" ]; then ARGS+=(--fail-on-unused); fi
+        if [ "$FAIL_ON_DUPLICATES" = "true" ]; then ARGS+=(--fail-on-duplicates); fi
+        if [ "$FAIL_ON_SUSPICIOUS" = "true" ]; then ARGS+=(--fail-on-suspicious); fi
+        if [ "$INCLUDE_TESTS" = "true" ]; then ARGS+=(--include-tests); fi
+        if [ "$ANNOTATIONS" = "true" ]; then ARGS+=(--github-annotations); fi
+
+        if [ -n "$IGNORE" ]; then
+          IFS=',' read -r -a IGN_ARR <<< "$IGNORE"
+          for item in "${IGN_ARR[@]}"; do
+            trimmed="$(echo "$item" | xargs)"
+            if [ -n "$trimmed" ]; then ARGS+=(--ignore "$trimmed"); fi
+          done
+        fi
+        if [ -n "$EXCLUDE" ]; then
+          IFS=',' read -r -a EXC_ARR <<< "$EXCLUDE"
+          for item in "${EXC_ARR[@]}"; do
+            trimmed="$(echo "$item" | xargs)"
+            if [ -n "$trimmed" ]; then ARGS+=(--exclude "$trimmed"); fi
+          done
+        fi
+
+        set +e
+        dotenv-drift "${ARGS[@]}"
+        EXIT_CODE=$?
+        set -e
+        echo "exit-code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+
+    - name: Post or update PR comment
+      if: github.event_name == 'pull_request' && inputs.comment == 'true'
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require('fs');
+          const path = `${process.env.RUNNER_TEMP}/dotenv-drift-summary.md`;
+          if (!fs.existsSync(path)) {
+            core.warning('dotenv-drift summary not found; skipping PR comment.');
+            return;
+          }
+          const body = fs.readFileSync(path, 'utf8');
+          const marker = '<!-- dotenv-drift-report -->';
+          const { owner, repo } = context.repo;
+          const issue_number = context.payload.pull_request.number;
+
+          try {
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+              per_page: 100,
+            });
+            const existing = comments.find(
+              (c) => c.user?.type === 'Bot' && (c.body || '').includes(marker)
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+          } catch (err) {
+            core.warning(
+              `Could not post PR comment (add "permissions: pull-requests: write"): ${err.message}`
+            );
+          }
+
+    - name: Enforce exit status
+      if: steps.scan.outputs.exit-code != '0'
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.scan.outputs.exit_code }}
+      run: exit "$EXIT_CODE"

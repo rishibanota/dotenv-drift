@@ -1,0 +1,7 @@
+- id: dotenv-drift
+  name: dotenv-drift
+  description: Check that code env references match .env.example (never reads secret values)
+  entry: dotenv-drift
+  language: python
+  pass_filenames: false
+  always_run: true
